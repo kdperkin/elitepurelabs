@@ -5,6 +5,11 @@
     document.getElementById('detail').textContent = detail;
   }
 
+  if (new URLSearchParams(location.search).get('demo')) {
+    localStorage.removeItem('epl-cart');
+    return show('Demo order placed', 'No money was charged and nothing will ship. The order is now in the admin dashboard.');
+  }
+
   // PayPal adds the order id to the address as "token".
   const orderId = new URLSearchParams(location.search).get('token');
   if (!orderId) return show('No order found', 'Go back to the shop to start an order.');

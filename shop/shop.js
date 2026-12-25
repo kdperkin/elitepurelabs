@@ -23,7 +23,7 @@
     cart = {};
     for (const product of products) {
       const quantity = saved[product.id];
-      if (product.available && Number.isInteger(quantity) && quantity > 0) {
+      if (Number.isInteger(quantity) && quantity > 0) {
         cart[product.id] = Math.min(quantity, MAX_QUANTITY);
       }
     }
@@ -45,25 +45,21 @@
       card.append(image);
     }
     card.append(make('h3', '', product.name));
-    card.append(make('p', 'form', [product.form, product.size].filter(Boolean).join(', ')));
+    if (product.size) card.append(make('p', 'form', product.size));
     card.append(make('p', '', product.description));
-    if (product.ingredients.length) {
-      const details = make('details');
-      details.append(make('summary', '', 'Ingredients and directions'));
-      details.append(make('p', '', product.ingredients.join(', ')));
-      if (product.directions) details.append(make('p', '', product.directions));
-      card.append(details);
-    }
+    const details = make('details');
+    details.append(make('summary', '', product.directions ? 'Ingredients and directions' : 'Ingredients'));
+    details.append(make('p', '', product.ingredients));
+    if (product.directions) details.append(make('p', '', product.directions));
+    card.append(details);
+    if (product.demo) card.append(make('p', 'demo', 'Demo only. Checkout uses sample details and never charges you.'));
     const buy = make('div', 'buy');
-    const button = make('button', 'button', product.available ? 'Add to cart' : 'Coming soon');
-    button.disabled = !product.available;
-    if (product.available) {
-      buy.append(make('span', 'price', money(product.priceCents)));
-      button.addEventListener('click', () => {
-        setQuantity(product.id, (cart[product.id] || 0) + 1);
-        el('message').textContent = product.name + ' is in your cart.';
-      });
-    }
+    const button = make('button', 'button', 'Add to cart');
+    buy.append(make('span', 'price', money(product.priceCents)));
+    button.addEventListener('click', () => {
+      setQuantity(product.id, (cart[product.id] || 0) + 1);
+      el('message').textContent = product.name + ' is in your cart.';
+    });
     buy.append(button);
     card.append(buy);
     return card;
@@ -91,48 +87,71 @@
     if (lines.length) {
       const total = make('p', 'total');
       total.append(make('span', '', 'Subtotal'), make('strong', '', money(subtotal)));
-      const shipping = store.shippingCents ? money(store.shippingCents) + ' shipping is added at checkout.' : 'Shipping is free.';
+      const demo = lines.every((product) => product.demo);
+      const shipping = demo ? 'This is a demo order. No payment is taken.' : store.shippingCents ? money(store.shippingCents) + ' shipping is added at checkout.' : 'Shipping is free.';
       box.append(total, make('p', '', shipping));
     } else {
       box.append(make('p', '', 'Your cart is empty.'));
     }
     el('cart-count').textContent = count;
     el('checkout').disabled = !lines.length;
+    el('checkout').textContent = lines.length && lines.every((product) => product.demo) ? 'Place demo order' : 'Check out with PayPal';
+  }
+
+  /** Finds the sign-in from the account page, so the order shows in that customer's history. */
+  async function signInHeader() {
+    try {
+      if (!localStorage.getItem('sb-zlrtjbydndlvaismsljj-auth-token')) return {};
+      const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2.49.4');
+      const client = createClient('https://zlrtjbydndlvaismsljj.supabase.co', 'sb_publishable_osye-6eEprMyxkSpbQc0yA_EMN6McJt');
+      const { data } = await client.auth.getSession();
+      return data.session ? { Authorization: 'Bearer ' + data.session.access_token } : {};
+    } catch {
+      return {}; // Check out as a guest.
+    }
+  }
+
+  async function loadProducts() {
+    const response = await fetch('/api/products');
+    if (!response.ok) throw new Error('Products unavailable');
+    ({ store, products } = await response.json());
+    el('products').replaceChildren(...(products.length ? products.map(productCard) : [make('p', '', 'New products are coming soon.')]));
+    loadCart();
+    renderCart();
   }
 
   async function checkout() {
     const button = el('checkout');
     button.disabled = true;
-    el('message').textContent = 'Opening PayPal…';
+    el('message').textContent = 'Starting checkout…';
+    const lines = products.filter((product) => cart[product.id]);
     try {
       const response = await fetch('/api/checkout', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: Object.entries(cart).map(([id, quantity]) => ({ id, quantity })) }),
+        headers: { 'Content-Type': 'application/json', ...(await signInHeader()) },
+        body: JSON.stringify({
+          items: lines.map(({ id }) => ({ id, quantity: cart[id] })),
+          subtotalCents: lines.reduce((sum, { id, priceCents }) => sum + priceCents * cart[id], 0),
+        }),
       });
       const result = await response.json();
+      if (result.refresh) await loadProducts();
       if (!response.ok) throw new Error(result.error);
       location.assign(result.url);
     } catch (error) {
       el('message').textContent = error.message || 'We could not start checkout. Please try again.';
-      button.disabled = false;
+      button.disabled = !Object.keys(cart).length;
     }
   }
 
   async function start() {
     try {
-      const response = await fetch('/api/products');
-      if (!response.ok) throw new Error('Products unavailable');
-      ({ store, products } = await response.json());
+      await loadProducts();
     } catch {
       el('products').replaceChildren(make('p', '', 'We could not load the products. Please refresh the page.'));
       return;
     }
-    el('products').replaceChildren(...products.map(productCard));
-    el('policy').textContent = store.returnPolicy;
     if (store.contactEmail) el('contact').textContent = 'Questions? Email ' + store.contactEmail;
-    loadCart();
-    renderCart();
     el('checkout').addEventListener('click', checkout);
   }
 

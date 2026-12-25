@@ -1,24 +1,30 @@
 # Elite Pure Lab shop
 
-The shop page is `/shop.html`. PayPal hosts the payment page, so card details never touch this site.
+- `/shop.html` is the shop. PayPal hosts the payment page, so card details never touch this site.
+- `/admin/` is the CEO dashboard for products, prices, photos, orders and shop settings.
+- `/policies.html` holds the returns, shipping, privacy and terms pages. They are drafts until a lawyer reviews them.
 
 ## Files
-- `shop/products.json`: products, prices and store settings. This is the only file to edit for day-to-day changes. It is publicly readable, so keep supplier names and costs out of it.
-- `shop.html`, `order-complete.html`, `shop/shop.css`, `shop/shop.js`, `shop/order.js`: the pages shoppers see
-- `api/`: the server side, run by Vercel. `checkout.js` starts an order, `capture.js` takes the payment, and `paypal-webhook.js` receives updates from PayPal.
-- `supabase/migrations/`: the database change that stores orders, already applied
-- `tests/checkout.test.js`: run with `node --test tests/checkout.test.js`
+- `shop.html`, `order-complete.html`, `policies.html` and `shop/`: the pages shoppers see
+- `admin/`: the dashboard
+- `api/`: the server side, run by Vercel. `products.js` lists what is on sale, `checkout.js` starts an order, `capture.js` takes the payment, `paypal-webhook.js` receives updates from PayPal, and `admin.js` serves the dashboard.
+- `supabase/migrations/`: the database changes, already applied
+- `tests/shop.test.js`: run with `node --test tests/shop.test.js`
 
-## Opening a product for sale
-A product says "Coming soon" until all of these are filled in:
-- `priceCents`: the price in cents, so 2500 is $25.00
-- `size`, `directions` and `image`
-- `ingredients`: the full list, copied from the finished product's label
-- `labelVerified`: set to `true` once you have checked the listing against the real label
+## Managing products
+Products live in the Supabase table `elite_products`. Saving one in the dashboard changes the shop and checkout right away, including the price. A shopper with an old price in the cart is shown the new one before paying.
 
-The store settings `shippingCents` (0 for free shipping), `contactEmail` and `returnPolicy` must be filled in too.
+A product shows on the shop when "Show on the shop" is ticked and it has a name, SKU, price, description, photo and ingredient list, and the label check is ticked. Real products also need a shipping price and support email in Shop settings. The dashboard says what is missing.
 
-Only cosmetics and supplements taken by mouth belong here. Injectable, prescription and unapproved drug products do not.
+Only cosmetics and supplements taken by mouth belong here. Injectable, prescription and unapproved drug products are refused by the server.
+
+The preview site and the live site share one database, so a change made in either dashboard shows on both.
+
+## Giving someone dashboard access
+They create an account at `/account.html?mode=signup` and confirm their email. Then add their user ID from Supabase (Authentication, Users) to the `elite_admins` table. Never add someone who hasn't confirmed their email.
+
+## Demo product
+The $1 demo product places a sample order without contacting PayPal. It only appears on preview sites. Delete it in the dashboard when you are done with it.
 
 ## Connecting PayPal
 The key slots already exist in Vercel, under the project's Settings, then Environment Variables. Each one marked `PASTE_HERE` needs a real value. Checkout stays closed until all four are filled in. Never put these values in a file or a message.
@@ -40,8 +46,9 @@ If the site moves to its own domain, update `SITE_URL` and the webhook address.
 
 ## Good to know
 - Orders are saved in the Supabase table `elite_orders` with the items, email and shipping address. The status is `pending`, `paid`, `refunded` or `cancelled`. You can set `processing` or `shipped` yourself, and later payment messages won't undo it. A partial refund leaves the order as `paid`.
-- Shoppers check out as guests, so orders do not show in the order history on the account page yet.
+- Shoppers can check out as guests. If they are signed in, the order also shows in their order history on the account page.
 - If a shopper approves the payment but closes the browser, the webhook still completes the order.
-- Orders to a country outside `shipToCountries` are refused without a charge.
+- Orders to a country outside `SHIP_TO_COUNTRIES` in `api/_lib/catalog.js` are refused without a charge.
 - Sales tax is not calculated or added.
 - PayPal's webhook simulator can't pass the signature check. Test with a small real order and refund it, or a sandbox order.
+- Stock is not tracked. Untick "Show on the shop" when a product sells out.

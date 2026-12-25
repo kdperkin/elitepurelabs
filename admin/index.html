@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>CEO dashboard | Elite Pure Lab</title>
+<link rel="icon" href="/shop/epl-monogram.jpg">
+<link rel="stylesheet" href="/shop/shop.css">
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="/admin/"><img src="/shop/epl-monogram.jpg" alt="" width="44" height="44">CEO dashboard</a>
+  <nav><a href="/shop.html" target="_blank">View shop</a><button id="sign-out" class="plain" hidden>Sign out</button></nav>
+</header>
+<main>
+  <p id="notice" class="notice" role="status"></p>
+
+  <section id="sign-in" class="panel narrow" hidden>
+    <h1>Sign in</h1>
+    <form id="sign-in-form">
+      <label>Email<input name="email" type="email" required autocomplete="username"></label>
+      <label>Password<input name="password" type="password" required autocomplete="current-password"></label>
+      <button class="button">Sign in</button>
+    </form>
+    <p><a href="/account.html?mode=signup">Create an account</a> or <a href="/account.html">reset your password</a></p>
+  </section>
+
+  <div id="dashboard" hidden>
+    <div class="heading"><h1>Products</h1><button id="add" class="button">Add product</button></div>
+    <div id="products" class="rows"></div>
+
+    <h2>Orders</h2>
+    <div id="orders" class="rows"></div>
+
+    <h2>Shop settings</h2>
+    <form id="settings" class="panel narrow">
+      <label>Shipping price per order ($)<input name="shipping" inputmode="decimal" placeholder="0 for free shipping"></label>
+      <label>Support email shoppers will see<input name="contactEmail" type="email" maxlength="200"></label>
+      <label class="tick"><input name="policiesReviewed" type="checkbox"><span>A lawyer has reviewed the <a href="/policies.html" target="_blank">store policies</a>. This removes the draft label.</span></label>
+      <button class="button">Save settings</button>
+    </form>
+  </div>
+</main>
+
+<dialog id="editor" aria-labelledby="editor-title">
+  <form id="product">
+    <h2 id="editor-title">Add product</h2>
+    <div class="photo"><img id="preview" alt="" hidden><label>Photo<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label></div>
+    <div class="pair">
+      <label>Name<input name="name" required maxlength="100"></label>
+      <label>SKU<input name="sku" required maxlength="50"></label>
+    </div>
+    <div class="pair">
+      <label>Price ($)<input name="price" inputmode="decimal" placeholder="25.00"></label>
+      <label>Size<input name="size" maxlength="60" placeholder="60 capsules"></label>
+    </div>
+    <label>Description<textarea name="description" rows="3" maxlength="2000"></textarea></label>
+    <label>Type<select name="type"><option value="supplement">Supplement, taken by mouth</option><option value="cosmetic">Cosmetic, used on skin or hair</option></select></label>
+    <label>Ingredients, copied from the label<textarea name="ingredients" rows="3" maxlength="4000"></textarea></label>
+    <label>Directions, copied from the label<textarea name="directions" rows="2" maxlength="2000"></textarea></label>
+    <label class="tick"><input name="labelVerified" type="checkbox">I checked this listing against the product's real label</label>
+    <label class="tick"><input name="active" type="checkbox">Show on the shop</label>
+    <p id="editor-message" class="error" role="alert"></p>
+    <div class="actions"><button type="button" class="plain" data-close>Cancel</button><button class="button">Save product</button></div>
+  </form>
+</dialog>
+
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <h2 id="confirm-title">Delete this product?</h2>
+  <p id="confirm-text"></p>
+  <p id="confirm-message" class="error" role="alert"></p>
+  <div class="actions"><button type="button" class="plain" data-close>Keep it</button><button id="delete" class="button danger">Delete</button></div>
+</dialog>
+<script type="module" src="/admin/admin.js"></script>
+</body>
+</html>

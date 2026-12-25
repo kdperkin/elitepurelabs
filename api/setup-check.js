@@ -1,7 +1,9 @@
 const { LIVE_URL, SANDBOX_URL, BASE_URL, getAccessToken, paypal } = require('./_lib/paypal');
-const { SUPABASE_URL, databaseHeaders } = require('./_lib/orders');
+const { SUPABASE_URL, databaseHeaders, savePhoto, deletePhoto } = require('./_lib/database');
 const { setting, missingSettings } = require('./_lib/settings');
 const { WEBHOOK_EVENTS } = require('./_lib/webhook-events');
+
+const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
 async function attempt(check) {
   try {
@@ -72,12 +74,17 @@ module.exports = async (req, res) => {
     const { code, message } = await response.json().catch(() => ({}));
     return { ok: false, keyKind: databaseKeyKind(), problem: `The database returned ${response.status}: ${code || message}` };
   });
+  const photos = await attempt(async () => {
+    await deletePhoto(await savePhoto(`check-${Date.now()}.png`, 'image/png', TINY_PNG));
+    return { ok: true };
+  });
   return res.status(200).json({
     missing: missingSettings(),
     paypalMode: process.env.PAYPAL_ENV === 'live' ? 'live' : 'sandbox',
     paypalLogin: { ok: login.ok, problem: login.problem, worksInOtherMode: otherMode?.ok },
     webhook,
     database,
+    photos,
     hints: Object.fromEntries(KEY_NAMES.map((name) => [name, pasteHints(name)])),
   });
 };

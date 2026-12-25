@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { catalog, missingProductFields } = require('../api/_lib/catalog');
+const { missingProductFields } = require('../api/_lib/catalog');
+const admin = require('../api/admin');
 const checkout = require('../api/checkout');
 const capture = require('../api/capture');
 const webhook = require('../api/paypal-webhook');
@@ -8,10 +9,9 @@ const setupCheck = require('../api/setup-check');
 const { Readable } = require('node:stream');
 const listProducts = require('../api/products');
 
-const original = structuredClone(catalog);
 const realFetch = global.fetch;
 
-function call(handler, body, method = 'POST', req = { method, body, headers: { host: 'shop.test' } }) {
+function call(handler, body, method = 'POST', req = { method, body, headers: { host: 'shop.test', ...signIn } }) {
   const res = {
     headers: {},
     setHeader(name, value) { this.headers[name] = value; },
@@ -21,16 +21,16 @@ function call(handler, body, method = 'POST', req = { method, body, headers: { h
   return Promise.resolve(handler(req, res)).then(() => res);
 }
 
-function makeReady() {
-  Object.assign(catalog.store, { shippingCents: 500, contactEmail: 'help@shop.test', returnPolicy: '30 days.' });
-  Object.assign(catalog.products[0], {
-    priceCents: 2500, size: '30 mL', ingredients: ['Water'], directions: 'Apply to skin.', image: '/x.jpg', labelVerified: true,
-  });
-}
+const USER = '11111111-1111-4111-8111-111111111111';
+const id = '22222222-2222-4222-8222-222222222222';
+const demoId = '33333333-3333-4333-8333-333333333333';
+let signIn = {};
+let rows;
+let settings;
 
 const ORDER = '/v2/checkout/orders/ABC1';
 const VERIFY = 'POST /v1/notifications/verify-webhook-signature';
-const SAVE = 'POST /rest/v1/rpc/elite_record_paypal_order';
+const SAVE = 'POST /rest/v1/rpc/elite_save_order';
 
 /**
  * Stands in for PayPal and the database. Replies are keyed by "METHOD path"; a list
@@ -39,15 +39,24 @@ const SAVE = 'POST /rest/v1/rpc/elite_record_paypal_order';
 function mockServices(replies) {
   const calls = [];
   global.fetch = async (url, options) => {
-    const { hostname, pathname } = new URL(url);
+    const { hostname, pathname, search } = new URL(url);
     assert.ok(['api-m.sandbox.paypal.com', 'zlrtjbydndlvaismsljj.supabase.co'].includes(hostname));
     if (pathname === '/v1/oauth2/token') return { ok: true, json: async () => ({ access_token: 't' }) };
+    if (options.method === 'GET' && !replies[`GET ${pathname}`]) {
+      const standIn = {
+        '/auth/v1/user': { id: USER },
+        '/rest/v1/elite_products': rows,
+        '/rest/v1/elite_shop_settings': [settings],
+        '/rest/v1/elite_orders': [],
+      }[pathname];
+      if (standIn) return { ok: true, status: 200, json: async () => standIn, text: async () => JSON.stringify(standIn) };
+    }
     const key = `${options.method} ${pathname}`;
-    calls.push({ key, text: options.body, body: options.body && JSON.parse(options.body) });
-    let reply = replies[key] ?? (key === SAVE ? {} : assert.fail(`Unexpected call: ${key}`));
+    calls.push({ key, search, text: options.body, body: typeof options.body === 'string' ? JSON.parse(options.body) : undefined });
+    let reply = replies[key] ?? (key === SAVE || pathname.startsWith('/storage/v1/object/elite-products/') ? {} : assert.fail(`Unexpected call: ${key}`));
     if (Array.isArray(reply)) reply = reply.length > 1 ? reply.shift() : reply[0];
     const { status = 200, data } = reply;
-    return { ok: status < 400, status, json: async () => data, text: async () => JSON.stringify(data) };
+    return { ok: status < 400, status, json: async () => data, text: async () => (data === undefined ? '' : JSON.stringify(data)) };
   };
   return calls;
 }
@@ -86,28 +95,45 @@ const captureEvent = (type) => ({
 });
 
 test.beforeEach(() => {
-  Object.assign(catalog.store, structuredClone(original.store));
-  catalog.products.forEach((p, i) => Object.assign(p, structuredClone(original.products[i])));
+  signIn = {};
+  settings = { shipping_cents: 500, contact_email: 'help@shop.test', policies_reviewed: false };
+  const row = {
+    id, sku: 'S1', name: 'Face Serum', type: 'cosmetic', description: 'A serum.', size: '30 mL', ingredients: 'Water',
+    directions: null, price_cents: 2500, image_url: '/x.jpg', label_verified: true, active: true, is_demo: false,
+  };
+  rows = [row, { ...row, id: demoId, sku: 'DEMO-001', name: 'Demo Product', price_cents: 100, is_demo: true }];
   process.env.PAYPAL_CLIENT_ID = 'id';
   process.env.PAYPAL_CLIENT_SECRET = 'fake';
   process.env.PAYPAL_WEBHOOK_ID = 'WH1';
   process.env.SUPABASE_SECRET_KEY = 'sb_secret_fake';
   delete process.env.SITE_URL;
+  delete process.env.VERCEL_ENV;
   global.fetch = () => assert.fail('PayPal should not be called');
 });
 test.after(() => { global.fetch = realFetch; });
 
-const id = original.products[0].id;
+const buy = (quantity, priceCents = 2500, productId = id) => ({ items: [{ id: productId, quantity }], subtotalCents: quantity * priceCents });
 
-test('an unfinished product cannot be bought', async () => {
-  const res = await call(checkout, { items: [{ id: original.products[1].id, quantity: 1 }] });
-  assert.equal(res.code, 400);
+test('hidden and unfinished products cannot be bought or seen', async () => {
+  for (const change of [{ active: false }, { price_cents: null }, { image_url: null }, { ingredients: '' }, { label_verified: false }]) {
+    const [before] = rows;
+    rows[0] = { ...before, ...change };
+    mockServices({});
+    assert.equal((await call(checkout, buy(1))).code, 400);
+    assert.deepEqual((await call(listProducts, undefined, 'GET')).data.products.map((p) => p.id), [demoId]);
+    rows[0] = before;
+  }
 });
 
-test('a finished product starts PayPal with the server price and real name', async () => {
-  makeReady();
+test('real products wait for a shipping price and support email', async () => {
+  settings.contact_email = null;
+  mockServices({});
+  assert.equal((await call(checkout, buy(1))).code, 400);
+});
+
+test('a published product starts PayPal with the saved price and real name', async () => {
   const calls = mockServices({ 'POST /v2/checkout/orders': { data: { links: [{ rel: 'payer-action', href: 'https://paypal.test/pay' }] } } });
-  const res = await call(checkout, { items: [{ id, quantity: 2, priceCents: 1 }] });
+  const res = await call(checkout, buy(2));
   assert.equal(res.code, 200);
   assert.equal(res.data.url, 'https://paypal.test/pay');
   const [unit] = calls[0].body.purchase_units;
@@ -115,41 +141,168 @@ test('a finished product starts PayPal with the server price and real name', asy
   assert.equal(unit.amount.breakdown.item_total.value, '50.00');
   assert.equal(unit.amount.breakdown.shipping.value, '5.00');
   assert.equal(unit.items[0].unit_amount.value, '25.00');
-  assert.equal(unit.items[0].quantity, '2');
-  assert.equal(unit.items[0].name, 'Copper Peptide Face Serum, 30 mL');
+  assert.equal(unit.items[0].name, 'Face Serum, 30 mL');
+  assert.equal(unit.items[0].sku, 'S1');
   assert.equal(unit.custom_id, 'epl-shop');
   assert.equal(calls[0].body.payment_source.paypal.experience_context.return_url, 'https://shop.test/order-complete.html');
 });
 
+test('a price changed in the dashboard is used at once and shown before paying', async () => {
+  rows[0].price_cents = 3000;
+  const calls = mockServices({ 'POST /v2/checkout/orders': { data: { links: [{ rel: 'approve', href: 'https://paypal.test/pay' }] } } });
+  const stale = await call(checkout, buy(1, 2500));
+  assert.equal(stale.code, 409);
+  assert.equal(stale.data.refresh, true);
+  assert.equal(calls.length, 0);
+  assert.equal((await call(checkout, buy(1, 3000))).code, 200);
+  assert.equal(calls[0].body.purchase_units[0].items[0].unit_amount.value, '30.00');
+});
+
+test('a signed-in shopper is linked to the order', async () => {
+  signIn = { authorization: 'Bearer abc' };
+  const calls = mockServices({ 'POST /v2/checkout/orders': { data: { links: [{ rel: 'approve', href: 'https://paypal.test/pay' }] } } });
+  await call(checkout, buy(1));
+  const label = calls[0].body.purchase_units[0].custom_id;
+  assert.equal(label, `epl-shop:${USER}`);
+  const later = mockServices({ [`GET ${ORDER}`]: order('COMPLETED', { capture: 'COMPLETED', customId: label }) });
+  assert.equal((await call(capture, { orderId: 'ABC1' })).code, 200);
+  assert.equal(later.at(-1).body.p_customer_id, USER);
+});
+
+test('the demo product saves a sample order and never contacts PayPal', async () => {
+  settings.shipping_cents = null;
+  const calls = mockServices({});
+  const res = await call(checkout, buy(1, 100, demoId));
+  assert.equal(res.data.url, '/order-complete.html?demo=1');
+  assert.deepEqual(keys(calls), [SAVE]);
+  assert.match(calls[0].body.p_paypal_order_id, /^DEMO-/);
+  assert.equal(calls[0].body.p_total_cents, 100);
+});
+
+test('the demo product stays off the live site and out of real orders', async () => {
+  mockServices({});
+  const mixed = { items: [{ id, quantity: 1 }, { id: demoId, quantity: 1 }], subtotalCents: 2600 };
+  assert.equal((await call(checkout, mixed)).code, 400);
+  process.env.VERCEL_ENV = 'production';
+  assert.equal((await call(checkout, buy(1, 100, demoId))).code, 400);
+  assert.deepEqual((await call(listProducts, undefined, 'GET')).data.products.map((p) => p.id), [id]);
+});
+
 test('bad carts are refused', async () => {
-  makeReady();
+  mockServices({});
   for (const items of [undefined, [], [{ id: 'nope', quantity: 1 }], [{ id, quantity: 0 }], [{ id, quantity: 1.5 }],
     [{ id, quantity: 11 }], [{ id, quantity: 6 }, { id, quantity: 6 }], [null]]) {
     assert.equal((await call(checkout, { items })).code, 400);
   }
 });
 
-test('drug ingredients cannot be sold as a cosmetic or supplement', () => {
-  makeReady();
-  assert.deepEqual(missingProductFields(catalog.products[0]), []);
-  catalog.products[0].ingredients = ['Water', 'BPC-157'];
-  assert.deepEqual(missingProductFields(catalog.products[0]), ['not a cosmetic or supplement']);
+test('drugs and injectables cannot be sold as a cosmetic or supplement', () => {
+  const product = { sku: 'S', name: 'Serum', description: 'd', type: 'cosmetic', ingredients: 'Copper Tripeptide-1, Glutathione', priceCents: 100, image: '/x', labelVerified: true };
+  assert.deepEqual(missingProductFields(product), []);
+  for (const change of [{ name: 'RETA 10 mg' }, { ingredients: 'BPC-157' }, { ingredients: 'Semaglutide' }, { size: '5 mg vial' }, { directions: 'Inject daily' }]) {
+    assert.match(missingProductFields({ ...product, ...change })[0], /can't be sold here/);
+  }
+});
+
+test('only an admin can use the dashboard', async () => {
+  const save = { action: 'saveProduct', product: { name: 'A', sku: 'B' } };
+  assert.equal((await call(admin, save)).code, 401);
+  signIn = { authorization: 'Bearer abc' };
+  let calls = mockServices({ 'GET /rest/v1/elite_admins': { data: [] } });
+  assert.equal((await call(admin, save)).code, 403);
+  calls = mockServices({ 'GET /auth/v1/user': { status: 401, data: {} } });
+  assert.equal((await call(admin, save)).code, 401);
+  assert.ok(!keys(calls).some((key) => /POST|PATCH|DELETE/.test(key)));
+});
+
+const asAdmin = (replies) => {
+  signIn = { authorization: 'Bearer abc' };
+  return mockServices({ 'GET /rest/v1/elite_admins': { data: [{ user_id: USER }] }, ...replies });
+};
+const PHOTO = 'data:image/png;base64,iVBORw0KGgo=';
+const PHOTO_URL = 'https://zlrtjbydndlvaismsljj.supabase.co/storage/v1/object/public/elite-products/old.jpg';
+
+test('an admin can add a product with a photo', async () => {
+  const calls = (asAdmin({ 'POST /rest/v1/elite_products': { status: 201, data: [{}] } }));
+  const res = await call(admin, { action: 'saveProduct', photo: PHOTO, product: { name: ' New ', sku: 'N1', priceCents: 1999, active: true, isDemo: true } });
+  assert.equal(res.code, 200);
+  const { body } = calls.find(({ key }) => key === 'POST /rest/v1/elite_products');
+  assert.equal(body.name, 'New');
+  assert.equal(body.price_cents, 1999);
+  assert.match(body.image_url, /\/public\/elite-products\/[\w-]+\.png$/);
+  assert.equal('is_demo' in body, false);
+});
+
+test('editing a product replaces its photo and keeps it when none is sent', async () => {
+  rows[0].image_url = PHOTO_URL;
+  let calls = (asAdmin({ 'PATCH /rest/v1/elite_products': { data: [{}] } }));
+  assert.equal((await call(admin, { action: 'saveProduct', photo: PHOTO, product: { id, name: 'A', sku: 'B' } })).code, 200);
+  assert.ok(keys(calls).includes('DELETE /storage/v1/object/elite-products/old.jpg'));
+  calls = (asAdmin({ 'PATCH /rest/v1/elite_products': { data: [{}] } }));
+  await call(admin, { action: 'saveProduct', product: { id, name: 'A', sku: 'B' } });
+  const change = calls.find(({ key }) => key.startsWith('PATCH'));
+  assert.equal(change.search, `?id=eq.${id}`);
+  assert.equal('image_url' in change.body, false);
+  assert.ok(!keys(calls).some((key) => key.includes('storage')));
+});
+
+test('dashboard mistakes get a clear message', async () => {
+  asAdmin({ 'POST /rest/v1/elite_products': { status: 409, data: { code: '23505' } } });
+  const good = { name: 'A', sku: 'B' };
+  const cases = [
+    [{ action: 'saveProduct', product: good }, /already uses that SKU/],
+    [{ action: 'saveProduct', product: { ...good, name: ' ' } }, /name/],
+    [{ action: 'saveProduct', product: { ...good, priceCents: -1 } }, /price/],
+    [{ action: 'saveProduct', product: { ...good, priceCents: 1.5 } }, /price/],
+    [{ action: 'saveProduct', product: { ...good, id: '1&or=(x)' } }, /could not find/],
+    [{ action: 'saveProduct', product: good, photo: 'data:image/svg+xml;base64,AAAA' }, /photo/],
+    [{ action: 'deleteProduct' }, /could not find/],
+    [{ action: 'updateOrder', id, status: 'free' }, /status/],
+    [{ action: 'saveSettings', settings: { contactEmail: 'nope' } }, /email/],
+    [{ action: 'constructor' }, /Unknown/],
+  ];
+  for (const [body, message] of cases) {
+    const res = await call(admin, body);
+    assert.equal(res.code, 400);
+    assert.match(res.data.error, message);
+  }
+});
+
+test('the dashboard says what a product still needs', async () => {
+  rows[0].price_cents = null;
+  settings.contact_email = null;
+  asAdmin({});
+  const { products, orders } = (await call(admin, undefined, 'GET')).data;
+  assert.deepEqual(products[0].missing, ['a price of at least $0.50', 'a support email in Shop settings']);
+  assert.deepEqual(products[1].missing, []);
+  assert.deepEqual(orders, []);
+});
+
+test('an admin can delete a product, update an order and save settings', async () => {
+  const calls = (asAdmin({
+    'DELETE /rest/v1/elite_products': { data: [{ image_url: PHOTO_URL }] },
+    'PATCH /rest/v1/elite_orders': { data: [{}] },
+    'PATCH /rest/v1/elite_shop_settings': { data: [{}] },
+  }));
+  assert.equal((await call(admin, { action: 'deleteProduct', id })).code, 200);
+  assert.equal((await call(admin, { action: 'updateOrder', id, status: 'shipped' })).code, 200);
+  assert.equal((await call(admin, { action: 'saveSettings', settings: { shippingCents: 0, contactEmail: 'a@b.co' } })).code, 200);
+  assert.ok(keys(calls).includes('DELETE /storage/v1/object/elite-products/old.jpg'));
+  assert.equal(calls.find(({ key }) => key === 'PATCH /rest/v1/elite_shop_settings').body.shipping_cents, 0);
 });
 
 test('checkout stays closed until every key is pasted in', async () => {
-  makeReady();
   for (const name of ['PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET', 'PAYPAL_WEBHOOK_ID', 'SUPABASE_SECRET_KEY']) {
     const value = process.env[name];
     process.env[name] = 'PASTE_HERE';
-    assert.equal((await call(checkout, { items: [{ id, quantity: 1 }] })).code, 503);
+    assert.equal((await call(checkout, buy(1))).code, 503);
     process.env[name] = value;
   }
 });
 
 test('a PayPal error is not shown to the shopper', async () => {
-  makeReady();
   mockServices({ 'POST /v2/checkout/orders': { status: 401, data: { name: 'secret detail' } } });
-  const res = await call(checkout, { items: [{ id, quantity: 1 }] });
+  const res = await call(checkout, buy(1));
   assert.equal(res.code, 502);
   assert.doesNotMatch(res.data.error, /secret/);
 });
@@ -166,6 +319,7 @@ test('an approved order is charged and saved', async () => {
     p_email: 'buyer@example.com',
     p_shipping: { address: { country_code: 'US' } },
     p_items: [{ sku: 'x', name: 'Serum', quantity: 2, price: '25.00' }],
+    p_customer_id: null,
   });
 });
 
@@ -265,12 +419,6 @@ test('odd order ids are refused before reaching PayPal', async () => {
   for (const orderId of [undefined, '', '../x', 'abc', 5]) assert.equal((await call(capture, { orderId })).code, 400);
 });
 
-test('the product list marks what can be bought', async () => {
-  assert.ok((await call(listProducts, undefined, 'GET')).data.products.every((p) => !p.available));
-  makeReady();
-  assert.equal((await call(listProducts, undefined, 'GET')).data.products[0].available, true);
-});
-
 test('the setup check never shows keys and is off on the live site', async () => {
   const events = [{ name: 'CHECKOUT.ORDER.APPROVED' }];
   mockServices({
@@ -280,10 +428,10 @@ test('the setup check never shows keys and is off on the live site', async () =>
   const res = await call(setupCheck, undefined, 'GET');
   assert.equal(res.data.paypalLogin.ok, true);
   assert.equal(res.data.database.ok, true);
+  assert.equal(res.data.photos.ok, true);
   assert.equal(res.data.webhook.ok, false);
   assert.equal(res.data.webhook.missingEvents.length, 5);
   assert.doesNotMatch(JSON.stringify(res.data), /fake|WH1|"t"/);
   process.env.VERCEL_ENV = 'production';
   assert.equal((await call(setupCheck, undefined, 'GET')).code, 404);
-  delete process.env.VERCEL_ENV;
 });

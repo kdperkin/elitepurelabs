@@ -35,4 +35,10 @@ main { max-width: 1240px; margin: auto; padding: clamp(32px, 6vw, 64px) clamp(16
 #message:empty { display: none; }
 footer { max-width: 1240px; margin: auto; padding: 24px clamp(16px, 5vw, 64px) 48px; color: var(--muted); font-size: .9rem; }
 footer p { max-width: 75ch; }
+.demo { color: var(--gold); font-size: .9rem; }
+.fine { color: var(--muted); font-size: .85rem; margin: 12px 0 0; }
+.policy { max-width: 72ch; }
+.policy section { margin-top: 44px; scroll-margin-top: 92px; }
+.policy h3 { font-size: 1.15rem; margin-top: 24px; }
+.draft { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; }
 @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } .cart { position: static; } }
