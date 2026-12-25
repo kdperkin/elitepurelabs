@@ -1,5 +1,5 @@
 const { randomUUID } = require('node:crypto');
-const { SHIP_TO_COUNTRIES } = require('./catalog');
+const { CURRENCY, SHIP_TO_COUNTRIES } = require('./catalog');
 const { database } = require('./database');
 const { paypal } = require('./paypal');
 
@@ -10,6 +10,42 @@ const SHOP_ID = 'epl-shop';
 const orderLabel = (customerId) => (customerId ? `${SHOP_ID}:${customerId}` : SHOP_ID);
 const readLabel = (order) => (order.purchase_units?.[0]?.custom_id || '').split(':');
 const isShopOrder = (order) => readLabel(order)[0] === SHOP_ID;
+
+const itemTotal = (cart) => cart.reduce((sum, [product, quantity]) => sum + product.priceCents * quantity, 0);
+
+/** Builds the PayPal order from the products and prices saved in the dashboard. */
+function orderBody(cart, store, origin, customerId) {
+  const money = (cents) => ({ currency_code: CURRENCY, value: (cents / 100).toFixed(2) });
+  return {
+    intent: 'CAPTURE',
+    purchase_units: [{
+      custom_id: orderLabel(customerId),
+      amount: {
+        ...money(itemTotal(cart) + store.shippingCents),
+        breakdown: { item_total: money(itemTotal(cart)), shipping: money(store.shippingCents) },
+      },
+      items: cart.map(([product, quantity]) => ({
+        name: [product.name, product.size].filter(Boolean).join(', ').slice(0, 127),
+        description: product.description.slice(0, 127),
+        sku: product.sku,
+        quantity: String(quantity),
+        unit_amount: money(product.priceCents),
+        category: 'PHYSICAL_GOODS',
+      })),
+    }],
+    payment_source: {
+      paypal: {
+        experience_context: {
+          brand_name: 'Elite Pure Lab',
+          shipping_preference: 'GET_FROM_FILE',
+          user_action: 'PAY_NOW',
+          return_url: `${origin}/order-complete.html`,
+          cancel_url: `${origin}/shop.html`,
+        },
+      },
+    },
+  };
+}
 
 /** Turns PayPal's payment result into our order status, or null if no payment was attempted. */
 function orderStatus(order) {
@@ -66,7 +102,7 @@ function saveDemoOrder(cart, customerId) {
   return database('POST', 'rpc/elite_save_order', {
     p_paypal_order_id: `DEMO-${randomUUID()}`,
     p_status: 'paid',
-    p_total_cents: cart.reduce((sum, [product, quantity]) => sum + product.priceCents * quantity, 0),
+    p_total_cents: itemTotal(cart),
     p_email: 'demo.shopper@example.com',
     p_shipping: {
       name: { full_name: 'Demo Shopper (test data)' },
@@ -79,4 +115,4 @@ function saveDemoOrder(cart, customerId) {
   });
 }
 
-module.exports = { orderLabel, isShopOrder, orderStatus, getOrder, takePayment, saveOrder, saveDemoOrder };
+module.exports = { itemTotal, orderBody, isShopOrder, orderStatus, getOrder, takePayment, saveOrder, saveDemoOrder };

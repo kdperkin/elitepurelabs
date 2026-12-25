@@ -1,7 +1,7 @@
 const { randomUUID } = require('node:crypto');
-const { CURRENCY, isAvailable, loadShop } = require('./_lib/catalog');
+const { isAvailable, loadShop } = require('./_lib/catalog');
 const { signedInUser } = require('./_lib/database');
-const { orderLabel, saveDemoOrder } = require('./_lib/orders');
+const { itemTotal, orderBody, saveDemoOrder } = require('./_lib/orders');
 const { getAccessToken, paypal } = require('./_lib/paypal');
 const { missingSettings } = require('./_lib/settings');
 
@@ -27,41 +27,6 @@ function readCart(items, { products, store }) {
     throw new Error('Please check out the demo product on its own.');
   }
   return cart;
-}
-
-const itemTotal = (cart) => cart.reduce((sum, [product, quantity]) => sum + product.priceCents * quantity, 0);
-
-function orderBody(cart, store, origin, customerId) {
-  const money = (cents) => ({ currency_code: CURRENCY, value: (cents / 100).toFixed(2) });
-  return {
-    intent: 'CAPTURE',
-    purchase_units: [{
-      custom_id: orderLabel(customerId),
-      amount: {
-        ...money(itemTotal(cart) + store.shippingCents),
-        breakdown: { item_total: money(itemTotal(cart)), shipping: money(store.shippingCents) },
-      },
-      items: cart.map(([product, quantity]) => ({
-        name: [product.name, product.size].filter(Boolean).join(', ').slice(0, 127),
-        description: product.description.slice(0, 127),
-        sku: product.sku,
-        quantity: String(quantity),
-        unit_amount: money(product.priceCents),
-        category: 'PHYSICAL_GOODS',
-      })),
-    }],
-    payment_source: {
-      paypal: {
-        experience_context: {
-          brand_name: 'Elite Pure Lab',
-          shipping_preference: 'GET_FROM_FILE',
-          user_action: 'PAY_NOW',
-          return_url: `${origin}/order-complete.html`,
-          cancel_url: `${origin}/shop.html`,
-        },
-      },
-    },
-  };
 }
 
 module.exports = async (req, res) => {

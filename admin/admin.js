@@ -67,7 +67,7 @@ function productStatus(product) {
   if (!product.active) return ['Hidden from the shop', ''];
   if (product.missing.length) return [`Not on the shop yet. It needs ${product.missing.join(', ')}.`, 'error'];
   if (product.demo && !data.demoAllowed) return ['Demo products only show on the preview site', ''];
-  return ['On the shop now', 'live'];
+  return [product.demo ? 'On the shop now with demo checkout' : 'On the shop now with PayPal checkout', 'live'];
 }
 
 function productRow(product) {

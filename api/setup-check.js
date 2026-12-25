@@ -1,5 +1,7 @@
+const { randomUUID } = require('node:crypto');
 const { LIVE_URL, SANDBOX_URL, BASE_URL, getAccessToken, paypal } = require('./_lib/paypal');
 const { SUPABASE_URL, databaseHeaders, savePhoto, deletePhoto } = require('./_lib/database');
+const { orderBody } = require('./_lib/orders');
 const { setting, missingSettings } = require('./_lib/settings');
 const { WEBHOOK_EVENTS } = require('./_lib/webhook-events');
 
@@ -78,11 +80,20 @@ module.exports = async (req, res) => {
     await deletePhoto(await savePhoto(`check-${Date.now()}.png`, 'image/png', TINY_PNG));
     return { ok: true };
   });
+  // Starts a $1 order that nobody approves, so no money can move. PayPal drops it by itself.
+  const checkout = await attempt(async () => {
+    if (!login.token) return { ok: false, problem: 'Needs a working PayPal login first.' };
+    const sample = { sku: 'CHECK', name: 'Setup check', size: '', description: 'Checks that PayPal accepts orders.', priceCents: 100 };
+    const body = orderBody([[sample, 1]], { shippingCents: 0 }, `https://${req.headers.host}`);
+    const order = await paypal('POST', '/v2/checkout/orders', { token: login.token, body, requestId: randomUUID() });
+    return { ok: Boolean(order.links?.some(({ rel }) => rel === 'payer-action')), status: order.status };
+  });
   return res.status(200).json({
     missing: missingSettings(),
     paypalMode: process.env.PAYPAL_ENV === 'live' ? 'live' : 'sandbox',
     paypalLogin: { ok: login.ok, problem: login.problem, worksInOtherMode: otherMode?.ok },
     webhook,
+    checkout,
     database,
     photos,
     hints: Object.fromEntries(KEY_NAMES.map((name) => [name, pasteHints(name)])),
