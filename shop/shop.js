@@ -103,7 +103,7 @@
   async function checkout() {
     const button = el('checkout');
     button.disabled = true;
-    el('message').textContent = 'Opening secure checkout…';
+    el('message').textContent = 'Opening PayPal…';
     try {
       const response = await fetch('/api/checkout', {
         method: 'POST',
@@ -136,7 +136,7 @@
     el('checkout').addEventListener('click', checkout);
   }
 
-  // Coming back from Stripe with the Back button can restore a frozen page.
+  // Coming back from PayPal with the Back button can restore a frozen page.
   window.addEventListener('pageshow', (event) => { if (event.persisted) location.reload(); });
   start();
 })();

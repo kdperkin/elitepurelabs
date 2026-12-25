@@ -1,6 +1,7 @@
+const { randomUUID } = require('node:crypto');
 const { catalog, isAvailable } = require('./_lib/catalog');
+const { isConfigured, getAccessToken, paypal } = require('./_lib/paypal');
 
-const STRIPE_VERSION = '2026-12-16.endive';
 const MAX_QUANTITY = 10;
 
 /** Merges the cart and looks every item up on the server. Browser prices are never used. */
@@ -21,31 +22,38 @@ function readCart(items) {
   return [...quantities];
 }
 
-function sessionParams(cart, origin) {
+function orderBody(cart, origin) {
   const { store } = catalog;
-  const params = new URLSearchParams({
-    mode: 'payment',
-    success_url: `${origin}/order-complete.html`,
-    cancel_url: `${origin}/shop.html`,
-    'automatic_tax[enabled]': String(store.automaticTax === true),
-    'shipping_options[0][shipping_rate_data][type]': 'fixed_amount',
-    'shipping_options[0][shipping_rate_data][display_name]': store.shippingCents ? 'Standard shipping' : 'Free shipping',
-    'shipping_options[0][shipping_rate_data][fixed_amount][amount]': String(store.shippingCents),
-    'shipping_options[0][shipping_rate_data][fixed_amount][currency]': store.currency,
-  });
-  store.shipToCountries.forEach((country, i) => {
-    params.set(`shipping_address_collection[allowed_countries][${i}]`, country);
-  });
-  cart.forEach(([product, quantity], i) => {
-    const price = `line_items[${i}][price_data]`;
-    params.set(`line_items[${i}][quantity]`, String(quantity));
-    params.set(`${price}[currency]`, store.currency);
-    params.set(`${price}[unit_amount]`, String(product.priceCents));
-    params.set(`${price}[product_data][name]`, `${product.name}, ${product.size}`);
-    params.set(`${price}[product_data][description]`, product.description);
-    params.set(`${price}[product_data][metadata][product_id]`, product.id);
-  });
-  return params;
+  const money = (cents) => ({ currency_code: store.currency.toUpperCase(), value: (cents / 100).toFixed(2) });
+  const itemTotal = cart.reduce((sum, [product, quantity]) => sum + product.priceCents * quantity, 0);
+  return {
+    intent: 'CAPTURE',
+    purchase_units: [{
+      amount: {
+        ...money(itemTotal + store.shippingCents),
+        breakdown: { item_total: money(itemTotal), shipping: money(store.shippingCents) },
+      },
+      items: cart.map(([product, quantity]) => ({
+        name: `${product.name}, ${product.size}`,
+        description: product.description,
+        sku: product.id,
+        quantity: String(quantity),
+        unit_amount: money(product.priceCents),
+        category: 'PHYSICAL_GOODS',
+      })),
+    }],
+    payment_source: {
+      paypal: {
+        experience_context: {
+          brand_name: 'Elite Pure Lab',
+          shipping_preference: 'GET_FROM_FILE',
+          user_action: 'PAY_NOW',
+          return_url: `${origin}/order-complete.html`,
+          cancel_url: `${origin}/shop.html`,
+        },
+      },
+    },
+  };
 }
 
 module.exports = async (req, res) => {
@@ -63,23 +71,19 @@ module.exports = async (req, res) => {
     return res.status(400).json({ error: error.message });
   }
 
-  const key = process.env.STRIPE_SECRET_KEY;
-  if (!key) {
-    console.error('STRIPE_SECRET_KEY is not set.');
+  if (!isConfigured()) {
+    console.error('PAYPAL_CLIENT_ID or PAYPAL_CLIENT_SECRET is not set.');
     return res.status(503).json({ error: 'Checkout is not open yet.' });
   }
 
   try {
-    const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Stripe-Version': STRIPE_VERSION },
-      body: sessionParams(cart, origin),
-    });
-    const session = await response.json();
-    if (!response.ok) throw new Error(session.error?.message || `Stripe returned ${response.status}`);
-    return res.status(200).json({ url: session.url });
+    const token = await getAccessToken();
+    const order = await paypal('POST', '', { token, body: orderBody(cart, origin), requestId: randomUUID() });
+    const link = order.links?.find(({ rel }) => rel === 'payer-action' || rel === 'approve');
+    if (!link) throw new Error('PayPal sent no approval link.');
+    return res.status(200).json({ url: link.href });
   } catch (error) {
-    console.error('Stripe checkout failed:', error.message);
+    console.error('PayPal checkout failed:', error.message);
     return res.status(502).json({ error: 'We could not start checkout. Please try again.' });
   }
 };

@@ -3,7 +3,6 @@
     "currency": "usd",
     "shipToCountries": ["US"],
     "shippingCents": null,
-    "automaticTax": false,
     "contactEmail": "",
     "returnPolicy": ""
   },
