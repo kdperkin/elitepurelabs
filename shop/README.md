@@ -23,7 +23,7 @@ Only cosmetics and supplements taken by mouth belong here. Injectable, prescript
 ## Connecting PayPal
 The key slots already exist in Vercel, under the project's Settings, then Environment Variables. Each one marked `PASTE_HERE` needs a real value. Checkout stays closed until all four are filled in. Never put these values in a file or a message.
 
-1. In the [PayPal developer dashboard](https://developer.paypal.com/dashboard/), open Apps & Credentials, stay on Sandbox, and create an app. Copy its client ID and secret into `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET`.
+1. In the [PayPal developer dashboard](https://developer.paypal.com/dashboard/), switch to Live, open Apps & Credentials, and create an app. Copy its client ID and secret into `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET`.
 2. In the same app, add a webhook with the address `https://elitepurelabs.vercel.app/api/paypal-webhook` and these events:
    - Checkout order approved
    - Payment capture completed, pending, denied, refunded and reversed
@@ -34,7 +34,9 @@ The key slots already exist in Vercel, under the project's Settings, then Enviro
 
 To check the keys, open `/api/setup-check` on a preview site. It shows whether each key works without showing the key, and it is switched off on the live site.
 
-To take real payments later, make a Live app and webhook in PayPal, replace the three PayPal values, set `PAYPAL_ENV` to `live`, and redeploy. If the site moves to its own domain, update `SITE_URL` and the webhook address.
+`PAYPAL_ENV` is set to `live`, so every order charges real money, including orders placed on a preview site. To practice without real money, use a Sandbox app's three values, set `PAYPAL_ENV` to `sandbox`, and redeploy.
+
+If the site moves to its own domain, update `SITE_URL` and the webhook address.
 
 ## Good to know
 - Orders are saved in the Supabase table `elite_orders` with the items, email and shipping address. The status is `pending`, `paid`, `refunded` or `cancelled`. You can set `processing` or `shipped` yourself, and later payment messages won't undo it. A partial refund leaves the order as `paid`.
@@ -42,4 +44,4 @@ To take real payments later, make a Live app and webhook in PayPal, replace the 
 - If a shopper approves the payment but closes the browser, the webhook still completes the order.
 - Orders to a country outside `shipToCountries` are refused without a charge.
 - Sales tax is not calculated or added.
-- PayPal's webhook simulator can't pass the signature check. Test with a sandbox order instead.
+- PayPal's webhook simulator can't pass the signature check. Test with a small real order and refund it, or a sandbox order.
