@@ -7,6 +7,12 @@ const SUPABASE_URL = 'https://zlrtjbydndlvaismsljj.supabase.co';
 // Marks orders made by this shop, so other sales on the same PayPal account are ignored.
 const SHOP_ID = 'epl-shop';
 
+/** Supabase's older service_role keys also have to be sent as a bearer token. */
+function databaseHeaders() {
+  const key = setting('SUPABASE_SECRET_KEY');
+  return key?.startsWith('eyJ') ? { apikey: key, Authorization: `Bearer ${key}` } : { apikey: key };
+}
+
 const isShopOrder = (order) => order.purchase_units?.[0]?.custom_id === SHOP_ID;
 
 /** Turns PayPal's payment result into our order status, or null if no payment was attempted. */
@@ -48,7 +54,7 @@ async function saveOrder(order, status) {
   const [unit] = order.purchase_units;
   const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/elite_record_paypal_order`, {
     method: 'POST',
-    headers: { apikey: setting('SUPABASE_SECRET_KEY'), 'Content-Type': 'application/json' },
+    headers: { ...databaseHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify({
       p_paypal_order_id: order.id,
       p_status: status,
@@ -63,4 +69,4 @@ async function saveOrder(order, status) {
   if (!response.ok) throw new Error(`The database returned ${response.status}: ${await response.text()}`);
 }
 
-module.exports = { SUPABASE_URL, SHOP_ID, isShopOrder, orderStatus, getOrder, takePayment, saveOrder };
+module.exports = { SUPABASE_URL, databaseHeaders, SHOP_ID, isShopOrder, orderStatus, getOrder, takePayment, saveOrder };

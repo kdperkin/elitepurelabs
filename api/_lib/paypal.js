@@ -1,7 +1,8 @@
 const { setting } = require('./settings');
 
-const BASE_URL =
-  process.env.PAYPAL_ENV === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
+const LIVE_URL = 'https://api-m.paypal.com';
+const SANDBOX_URL = 'https://api-m.sandbox.paypal.com';
+const BASE_URL = process.env.PAYPAL_ENV === 'live' ? LIVE_URL : SANDBOX_URL;
 
 async function readJson(response) {
   const data = await response.json().catch(() => ({}));
@@ -14,9 +15,9 @@ async function readJson(response) {
   return data;
 }
 
-async function getAccessToken() {
+async function getAccessToken(baseUrl = BASE_URL) {
   const login = `${setting('PAYPAL_CLIENT_ID')}:${setting('PAYPAL_CLIENT_SECRET')}`;
-  const response = await fetch(`${BASE_URL}/v1/oauth2/token`, {
+  const response = await fetch(`${baseUrl}/v1/oauth2/token`, {
     method: 'POST',
     headers: { Authorization: `Basic ${Buffer.from(login).toString('base64')}` },
     body: new URLSearchParams({ grant_type: 'client_credentials' }),
@@ -53,4 +54,4 @@ async function isFromPayPal(headers, rawBody, token) {
   return result.verification_status === 'SUCCESS';
 }
 
-module.exports = { getAccessToken, paypal, isFromPayPal };
+module.exports = { LIVE_URL, SANDBOX_URL, BASE_URL, getAccessToken, paypal, isFromPayPal };
