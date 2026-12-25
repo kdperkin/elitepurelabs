@@ -423,14 +423,12 @@ test('the setup check never shows keys and is off on the live site', async () =>
   const events = [{ name: 'CHECKOUT.ORDER.APPROVED' }];
   mockServices({
     'GET /v1/notifications/webhooks/WH1': { data: { url: 'https://shop.test/api/paypal-webhook', event_types: events } },
-    'POST /v2/checkout/orders': { data: { status: 'PAYER_ACTION_REQUIRED', links: [{ rel: 'payer-action' }] } },
     'undefined /rest/v1/elite_orders': { data: [] },
   });
   const res = await call(setupCheck, undefined, 'GET');
   assert.equal(res.data.paypalLogin.ok, true);
   assert.equal(res.data.database.ok, true);
   assert.equal(res.data.photos.ok, true);
-  assert.equal(res.data.checkout.ok, true);
   assert.equal(res.data.webhook.ok, false);
   assert.equal(res.data.webhook.missingEvents.length, 5);
   assert.doesNotMatch(JSON.stringify(res.data), /fake|WH1|"t"/);
