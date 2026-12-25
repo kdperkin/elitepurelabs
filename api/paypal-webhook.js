@@ -1,15 +1,8 @@
 const { getAccessToken, paypal, isFromPayPal } = require('./_lib/paypal');
 const { isShopOrder, orderStatus, getOrder, takePayment, saveOrder } = require('./_lib/orders');
 const { missingSettings } = require('./_lib/settings');
+const { APPROVED, PAYMENT_EVENTS } = require('./_lib/webhook-events');
 
-const APPROVED = 'CHECKOUT.ORDER.APPROVED';
-const PAYMENT_EVENTS = [
-  'PAYMENT.CAPTURE.COMPLETED',
-  'PAYMENT.CAPTURE.PENDING',
-  'PAYMENT.CAPTURE.DENIED',
-  'PAYMENT.CAPTURE.REFUNDED',
-  'PAYMENT.CAPTURE.REVERSED',
-];
 const MAX_BYTES = 1_000_000;
 
 async function readRawBody(req) {

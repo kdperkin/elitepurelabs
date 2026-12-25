@@ -63,4 +63,4 @@ async function saveOrder(order, status) {
   if (!response.ok) throw new Error(`The database returned ${response.status}: ${await response.text()}`);
 }
 
-module.exports = { SHOP_ID, isShopOrder, orderStatus, getOrder, takePayment, saveOrder };
+module.exports = { SUPABASE_URL, SHOP_ID, isShopOrder, orderStatus, getOrder, takePayment, saveOrder };

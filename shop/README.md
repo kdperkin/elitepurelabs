@@ -32,6 +32,8 @@ The key slots already exist in Vercel, under the project's Settings, then Enviro
 3. In Supabase, open the Business Websites project, then Settings, then API Keys. Copy a secret key (it starts with `sb_secret_`) into `SUPABASE_SECRET_KEY`.
 4. Redeploy the site in Vercel. New values only apply after a redeploy.
 
+To check the keys, open `/api/setup-check` on a preview site. It shows whether each key works without showing the key, and it is switched off on the live site.
+
 To take real payments later, make a Live app and webhook in PayPal, replace the three PayPal values, set `PAYPAL_ENV` to `live`, and redeploy. If the site moves to its own domain, update `SITE_URL` and the webhook address.
 
 ## Good to know

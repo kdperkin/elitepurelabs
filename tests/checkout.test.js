@@ -4,6 +4,7 @@ const { catalog, missingProductFields } = require('../api/_lib/catalog');
 const checkout = require('../api/checkout');
 const capture = require('../api/capture');
 const webhook = require('../api/paypal-webhook');
+const setupCheck = require('../api/setup-check');
 const { Readable } = require('node:stream');
 const listProducts = require('../api/products');
 
@@ -268,4 +269,21 @@ test('the product list marks what can be bought', async () => {
   assert.ok((await call(listProducts, undefined, 'GET')).data.products.every((p) => !p.available));
   makeReady();
   assert.equal((await call(listProducts, undefined, 'GET')).data.products[0].available, true);
+});
+
+test('the setup check never shows keys and is off on the live site', async () => {
+  const events = [{ name: 'CHECKOUT.ORDER.APPROVED' }];
+  mockServices({
+    'GET /v1/notifications/webhooks/WH1': { data: { url: 'https://shop.test/api/paypal-webhook', event_types: events } },
+    'undefined /rest/v1/elite_orders': { data: [] },
+  });
+  const res = await call(setupCheck, undefined, 'GET');
+  assert.equal(res.data.paypalLogin.ok, true);
+  assert.equal(res.data.database.ok, true);
+  assert.equal(res.data.webhook.ok, false);
+  assert.equal(res.data.webhook.missingEvents.length, 5);
+  assert.doesNotMatch(JSON.stringify(res.data), /fake|WH1|"t"/);
+  process.env.VERCEL_ENV = 'production';
+  assert.equal((await call(setupCheck, undefined, 'GET')).code, 404);
+  delete process.env.VERCEL_ENV;
 });
