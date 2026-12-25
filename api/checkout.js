@@ -1,6 +1,8 @@
 const { randomUUID } = require('node:crypto');
 const { catalog, isAvailable } = require('./_lib/catalog');
-const { isConfigured, getAccessToken, paypal } = require('./_lib/paypal');
+const { SHOP_ID } = require('./_lib/orders');
+const { getAccessToken, paypal } = require('./_lib/paypal');
+const { missingSettings } = require('./_lib/settings');
 
 const MAX_QUANTITY = 10;
 
@@ -29,6 +31,7 @@ function orderBody(cart, origin) {
   return {
     intent: 'CAPTURE',
     purchase_units: [{
+      custom_id: SHOP_ID,
       amount: {
         ...money(itemTotal + store.shippingCents),
         breakdown: { item_total: money(itemTotal), shipping: money(store.shippingCents) },
@@ -71,14 +74,15 @@ module.exports = async (req, res) => {
     return res.status(400).json({ error: error.message });
   }
 
-  if (!isConfigured()) {
-    console.error('PAYPAL_CLIENT_ID or PAYPAL_CLIENT_SECRET is not set.');
+  const missing = missingSettings();
+  if (missing.length) {
+    console.error('Checkout is closed. Missing settings:', missing.join(', '));
     return res.status(503).json({ error: 'Checkout is not open yet.' });
   }
 
   try {
     const token = await getAccessToken();
-    const order = await paypal('POST', '', { token, body: orderBody(cart, origin), requestId: randomUUID() });
+    const order = await paypal('POST', '/v2/checkout/orders', { token, body: orderBody(cart, origin), requestId: randomUUID() });
     const link = order.links?.find(({ rel }) => rel === 'payer-action' || rel === 'approve');
     if (!link) throw new Error('PayPal sent no approval link.');
     return res.status(200).json({ url: link.href });

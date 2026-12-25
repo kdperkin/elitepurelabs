@@ -5,7 +5,8 @@ The shop page is `/shop.html`. PayPal hosts the payment page, so card details ne
 ## Files
 - `shop/products.json`: products, prices and store settings. This is the only file to edit for day-to-day changes. It is publicly readable, so keep supplier names and costs out of it.
 - `shop.html`, `order-complete.html`, `shop/shop.css`, `shop/shop.js`, `shop/order.js`: the pages shoppers see
-- `api/products.js`, `api/checkout.js`, `api/capture.js`: the server side, run by Vercel
+- `api/`: the server side, run by Vercel. `checkout.js` starts an order, `capture.js` takes the payment, and `paypal-webhook.js` receives updates from PayPal.
+- `supabase/migrations/`: the database change that stores orders, already applied
 - `tests/checkout.test.js`: run with `node --test tests/checkout.test.js`
 
 ## Opening a product for sale
@@ -20,17 +21,23 @@ The store settings `shippingCents` (0 for free shipping), `contactEmail` and `re
 Only cosmetics and supplements taken by mouth belong here. Injectable, prescription and unapproved drug products do not.
 
 ## Connecting PayPal
-You need a PayPal Business account. In the [PayPal developer dashboard](https://developer.paypal.com/dashboard/), open Apps & Credentials and create an app to get a client ID and secret. Start with the Sandbox ones.
+The key slots already exist in Vercel, under the project's Settings, then Environment Variables. Each one marked `PASTE_HERE` needs a real value. Checkout stays closed until all four are filled in. Never put these values in a file or a message.
 
-In Vercel, open the project's Settings, then Environment Variables, and add:
-- `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET`. Never put the secret in a file or a message.
-- `PAYPAL_ENV`: leave it out while testing. Set it to `live` when you switch to the Live keys.
-- `SITE_URL`: the live address, such as `https://example.com`
+1. In the [PayPal developer dashboard](https://developer.paypal.com/dashboard/), open Apps & Credentials, stay on Sandbox, and create an app. Copy its client ID and secret into `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET`.
+2. In the same app, add a webhook with the address `https://elitepurelabs.vercel.app/api/paypal-webhook` and these events:
+   - Checkout order approved
+   - Payment capture completed, pending, denied, refunded and reversed
 
-Redeploy after adding them.
+   Copy the webhook ID into `PAYPAL_WEBHOOK_ID`.
+3. In Supabase, open the Business Websites project, then Settings, then API Keys. Copy a secret key (it starts with `sb_secret_`) into `SUPABASE_SECRET_KEY`.
+4. Redeploy the site in Vercel. New values only apply after a redeploy.
+
+To take real payments later, make a Live app and webhook in PayPal, replace the three PayPal values, set `PAYPAL_ENV` to `live`, and redeploy. If the site moves to its own domain, update `SITE_URL` and the webhook address.
 
 ## Good to know
-- The shopper is charged when PayPal sends them back to the site. If they close the browser before that, they aren't charged and there is no order.
+- Orders are saved in the Supabase table `elite_orders` with the items, email and shipping address. The status is `pending`, `paid`, `refunded` or `cancelled`. You can set `processing` or `shipped` yourself, and later payment messages won't undo it. A partial refund leaves the order as `paid`.
+- Shoppers check out as guests, so orders do not show in the order history on the account page yet.
+- If a shopper approves the payment but closes the browser, the webhook still completes the order.
 - Orders to a country outside `shipToCountries` are refused without a charge.
 - Sales tax is not calculated or added.
-- Paid orders and shipping addresses appear in PayPal. They are not yet copied into the site's customer order history.
+- PayPal's webhook simulator can't pass the signature check. Test with a sandbox order instead.

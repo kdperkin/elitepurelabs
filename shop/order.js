@@ -18,7 +18,7 @@
     const result = await response.json();
     if (!response.ok) return show('Your order is not complete', result.error);
     localStorage.removeItem('epl-cart');
-    if (result.status === 'PENDING') {
+    if (result.status === 'pending') {
       show('Thank you for your order', 'PayPal is still processing your payment. We will ship once it clears.');
     } else {
       show('Thank you for your order', 'Your payment went through. We will ship to the address you chose in PayPal.');

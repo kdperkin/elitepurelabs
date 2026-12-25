@@ -1,12 +1,13 @@
-const { catalog } = require('./_lib/catalog');
-const { isConfigured, getAccessToken, paypal } = require('./_lib/paypal');
+const { getAccessToken } = require('./_lib/paypal');
+const { orderStatus, takePayment, saveOrder } = require('./_lib/orders');
+const { missingSettings } = require('./_lib/settings');
 
-const PAID = ['COMPLETED', 'PENDING'];
-
-function paymentStatus(order) {
-  const captures = (order.purchase_units || []).flatMap((unit) => unit.payments?.captures || []);
-  return captures.find(({ status }) => PAID.includes(status))?.status;
-}
+const REFUSED = {
+  'not-found': [404, 'We could not find that order.'],
+  'not-approved': [409, 'This payment was not approved, so you have not been charged.'],
+  country: [409, 'We do not ship to that address, so you have not been charged.'],
+};
+const DECLINED = 'PayPal did not accept the payment. Please try another payment method.';
 
 /** Takes the payment after the shopper approves it on PayPal. Safe to call twice. */
 module.exports = async (req, res) => {
@@ -19,29 +20,25 @@ module.exports = async (req, res) => {
   if (typeof orderId !== 'string' || !/^[A-Z0-9]{1,36}$/.test(orderId)) {
     return res.status(400).json({ error: 'We could not find that order.' });
   }
-  if (!isConfigured()) return res.status(503).json({ error: 'Checkout is not open yet.' });
+  if (missingSettings().length) return res.status(503).json({ error: 'Checkout is not open yet.' });
 
   try {
-    const token = await getAccessToken();
-    let order = await paypal('GET', `/${orderId}`, { token });
-    if (order.status !== 'COMPLETED') {
-      const country = order.purchase_units?.[0]?.shipping?.address?.country_code;
-      if (order.status !== 'APPROVED') {
-        return res.status(409).json({ error: 'This payment was not approved, so you have not been charged.' });
-      }
-      if (!catalog.store.shipToCountries.includes(country)) {
-        return res.status(409).json({ error: 'We do not ship to that address, so you have not been charged.' });
-      }
-      order = await paypal('POST', `/${orderId}/capture`, { token, body: {}, requestId: `capture-${orderId}` });
+    const { order, refused } = await takePayment(orderId, await getAccessToken());
+    if (refused) {
+      const [code, error] = REFUSED[refused];
+      return res.status(code).json({ error });
     }
-    const status = paymentStatus(order);
-    if (!status) return res.status(402).json({ error: 'PayPal did not accept the payment. Please try another payment method.' });
+    const status = orderStatus(order);
+    if (status) {
+      // The payment went through either way. PayPal's webhook saves the order if this fails.
+      await saveOrder(order, status).catch((error) => console.error('Order not saved yet:', orderId, error.message));
+    }
+    if (status === 'refunded') return res.status(409).json({ error: 'This order was refunded.' });
+    if (status !== 'paid' && status !== 'pending') return res.status(402).json({ error: DECLINED });
     return res.status(200).json({ status });
   } catch (error) {
     console.error('PayPal capture failed:', orderId, error.message);
-    if (error.issue === 'INSTRUMENT_DECLINED') {
-      return res.status(402).json({ error: 'PayPal did not accept the payment. Please try another payment method.' });
-    }
+    if (error.issue === 'INSTRUMENT_DECLINED') return res.status(402).json({ error: DECLINED });
     return res.status(502).json({ error: 'We could not confirm your payment. Refresh this page to check again before placing a new order.' });
   }
 };
