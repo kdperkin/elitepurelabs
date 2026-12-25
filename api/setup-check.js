@@ -25,6 +25,28 @@ function databaseKeyKind() {
   }
 }
 
+const KEY_NAMES = ['PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET', 'PAYPAL_WEBHOOK_ID', 'SUPABASE_SECRET_KEY'];
+
+/** Lists common paste mistakes in a saved value without revealing any of it. */
+function pasteHints(name) {
+  const value = setting(name);
+  if (!value) return ['empty'];
+  const hints = [`${value.length} characters`];
+  if (/[*•●…]/.test(value)) hints.push('contains hidden-text dots or stars');
+  if (/\s/.test(value)) hints.push('contains a space or line break');
+  if (/["'=]/.test(value)) hints.push('contains a quote or equals sign');
+  if (value.includes('@')) hints.push('looks like an email address');
+  if (/^https?:/i.test(value)) hints.push('looks like a web address');
+  if (/^(sk|pk|rk|whsec)_/.test(value)) hints.push('looks like a Stripe key');
+  if (/^(sb_|eyJ)/.test(value)) hints.push('looks like a Supabase key');
+  if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)) hints.push('looks like a record ID');
+  if (/^A[\w-]{79}$/.test(value)) hints.push('shaped like a PayPal client ID');
+  if (/^E[\w-]{79}$/.test(value)) hints.push('shaped like a PayPal secret');
+  const twin = KEY_NAMES.find((other) => other !== name && setting(other) === value);
+  if (twin) hints.push(`same value as ${twin}`);
+  return hints;
+}
+
 /** Tests the saved keys without showing them. Only answers on preview sites, never on the live one. */
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -56,5 +78,6 @@ module.exports = async (req, res) => {
     paypalLogin: { ok: login.ok, problem: login.problem, worksInOtherMode: otherMode?.ok },
     webhook,
     database,
+    hints: Object.fromEntries(KEY_NAMES.map((name) => [name, pasteHints(name)])),
   });
 };
