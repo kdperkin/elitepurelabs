@@ -13,7 +13,10 @@ async function send(path, options) {
   const text = await response.text();
   if (!response.ok) {
     const error = new Error(`The database returned ${response.status}: ${text}`);
-    try { error.code = JSON.parse(text).code; } catch { /* not a coded error */ }
+    try {
+      const reply = JSON.parse(text);
+      error.code = reply.error_code || reply.code;
+    } catch { /* not a coded error */ }
     throw error;
   }
   return text ? JSON.parse(text) : null;
@@ -40,6 +43,14 @@ async function deletePhoto(url) {
   if (name) await send(`/storage/v1/object/elite-products/${name}`, { method: 'DELETE' });
 }
 
+/** Creates a sign-in that works right away, without a confirmation email. Returns its id. */
+const createAccount = async (email, password) => (await send('/auth/v1/admin/users', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ email, password, email_confirm: true }),
+})).id;
+const deleteAccount = (id) => send(`/auth/v1/admin/users/${id}`, { method: 'DELETE' });
+
 /** Returns the id of the signed-in person, or null. */
 async function signedInUser(req) {
   const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
@@ -52,4 +63,4 @@ async function signedInUser(req) {
   return response.ok ? (await response.json()).id : null;
 }
 
-module.exports = { SUPABASE_URL, databaseHeaders, database, savePhoto, deletePhoto, signedInUser };
+module.exports = { SUPABASE_URL, databaseHeaders, database, savePhoto, deletePhoto, createAccount, deleteAccount, signedInUser };

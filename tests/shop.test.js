@@ -435,3 +435,32 @@ test('the setup check never shows keys and is off on the live site', async () =>
   process.env.VERCEL_ENV = 'production';
   assert.equal((await call(setupCheck, undefined, 'GET')).code, 404);
 });
+
+test('the first admin can be created on a preview site only, and only once', async () => {
+  const adminSetup = require('../api/admin-setup');
+  const input = { email: 'ceo@shop.test', password: 'long enough' };
+  const none = { 'GET /rest/v1/elite_admins': { data: [] } };
+  const CREATE = 'POST /auth/v1/admin/users';
+  for (const env of [undefined, 'production']) {
+    if (env) process.env.VERCEL_ENV = env;
+    const calls = mockServices(none);
+    assert.equal((await call(adminSetup, input)).code, 403);
+    assert.deepEqual(calls, []);
+  }
+  process.env.VERCEL_ENV = 'preview';
+  let calls = mockServices({ 'GET /rest/v1/elite_admins': { data: [{ user_id: USER }] } });
+  assert.equal((await call(adminSetup, input)).code, 403);
+  assert.ok(!keys(calls).includes(CREATE));
+
+  calls = mockServices({ ...none, [CREATE]: { data: { id: USER } }, 'POST /rest/v1/elite_admins': { status: 201, data: [{}] } });
+  assert.equal((await call(adminSetup, { ...input, password: 'short' })).code, 400);
+  assert.equal((await call(adminSetup, input)).code, 200);
+  assert.equal(calls.at(-1).body.user_id, USER);
+
+  mockServices({ ...none, [CREATE]: { status: 422, data: { code: 422, error_code: 'email_exists' } } });
+  assert.match((await call(adminSetup, input)).data.error, /different email/);
+
+  calls = mockServices({ ...none, [CREATE]: { data: { id: USER } }, 'POST /rest/v1/elite_admins': { status: 500 }, [`DELETE /auth/v1/admin/users/${USER}`]: {} });
+  assert.equal((await call(adminSetup, input)).code, 502);
+  assert.equal(keys(calls).at(-1), `DELETE /auth/v1/admin/users/${USER}`);
+});

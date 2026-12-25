@@ -44,3 +44,9 @@ dialog h2 { margin: 0 0 18px; }
   .order .price { grid-column: 1; }
   .pair { grid-template-columns: 1fr; gap: 0; }
 }
+.login { display: grid; place-items: center; min-height: 100vh; padding: 20px; }
+.login main { width: 100%; max-width: 420px; margin: 0; padding: 32px; }
+.login img { border-radius: 50%; }
+.login h1 { margin: 14px 0; }
+.login .button { width: 100%; }
+#help { margin: 18px 0 0; }

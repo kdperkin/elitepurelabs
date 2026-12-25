@@ -29,7 +29,7 @@ function toCents(text, label) {
 async function request(body) {
   const { data: { session } } = await client.auth.getSession();
   if (!session) {
-    showSignIn();
+    openLogin();
     throw new Error('Please sign in again.');
   }
   const response = await fetch('/api/admin', {
@@ -56,12 +56,7 @@ async function run(button, messageBox, work) {
   }
 }
 
-function showSignIn() {
-  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
-  el('sign-in').hidden = false;
-  el('dashboard').hidden = true;
-  el('sign-out').hidden = true;
-}
+const openLogin = () => location.replace('/admin/login.html');
 
 function productStatus(product) {
   if (!product.active) return ['Hidden from the shop', ''];
@@ -123,7 +118,6 @@ function orderRow(order) {
 }
 
 function render() {
-  el('sign-in').hidden = true;
   el('dashboard').hidden = false;
   el('products').replaceChildren(...(data.products.length ? data.products.map(productRow) : [make('p', '', 'No products yet. Add your first one.')]));
   el('orders').replaceChildren(...(data.orders.length ? data.orders.map(orderRow) : [make('p', '', 'No orders yet.')]));
@@ -233,35 +227,15 @@ el('settings').addEventListener('submit', (event) => {
   el('notice').scrollIntoView({ block: 'center' });
 });
 
-el('sign-in-form').addEventListener('submit', (event) => {
-  event.preventDefault();
-  const form = event.target.elements;
-  run(event.submitter, el('notice'), async () => {
-    const { error } = await client.auth.signInWithPassword({ email: form.email.value, password: form.password.value });
-    if (error) throw error;
-    el('sign-out').hidden = false;
-    await request();
-    event.target.reset();
-  });
-});
-
 el('sign-out').addEventListener('click', async () => {
   await client.auth.signOut({ scope: 'local' });
-  data = null;
-  el('notice').textContent = '';
-  for (const id of ['products', 'orders']) el(id).replaceChildren();
-  showSignIn();
+  openLogin();
 });
 
 const { data: { session } } = await client.auth.getSession();
 if (session) {
   el('sign-out').hidden = false;
-  try {
-    await request();
-  } catch (error) {
-    el('sign-in').hidden = false;
-    el('notice').textContent = error.message;
-  }
+  await request().catch((error) => { el('notice').textContent = error.message; });
 } else {
-  showSignIn();
+  openLogin();
 }

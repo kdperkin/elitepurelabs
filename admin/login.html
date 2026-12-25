@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Admin login | Elite Pure Lab</title>
+<link rel="icon" href="/shop/epl-monogram.jpg">
+<link rel="stylesheet" href="/shop/shop.css">
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body class="login">
+<main class="panel">
+  <img src="/shop/epl-monogram.jpg" alt="Elite Pure Lab" width="72" height="72">
+  <h1 id="title">Admin login</h1>
+  <p id="intro" hidden>Choose the email and password you want to use. You only do this once.</p>
+  <form id="login">
+    <label>Email<input name="email" type="email" required autocomplete="username"></label>
+    <label>Password<input name="password" type="password" required autocomplete="current-password"></label>
+    <label id="repeat" hidden>Password again<input name="repeat" type="password" autocomplete="new-password"></label>
+    <p id="message" class="error" role="alert"></p>
+    <button id="submit" class="button">Sign in</button>
+  </form>
+  <p id="help"><a href="/account.html">Forgot your password?</a></p>
+</main>
+<script type="module" src="/admin/login.js"></script>
+</body>
+</html>

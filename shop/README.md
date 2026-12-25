@@ -20,7 +20,10 @@ Only cosmetics and supplements taken by mouth belong here. Injectable, prescript
 
 The preview site and the live site share one database, so a change made in either dashboard shows on both.
 
-## Giving someone dashboard access
+## Dashboard login
+The login page is `/admin/login.html`. While there are no admins, that page on a preview site offers to create the first one. Preview sites are only open to the Vercel team, so keep Vercel's deployment protection on. The live site never offers this, and it closes for good once an admin exists.
+
+## Giving someone else dashboard access
 They create an account at `/account.html?mode=signup` and confirm their email. Then add their user ID from Supabase (Authentication, Users) to the `elite_admins` table. Never add someone who hasn't confirmed their email.
 
 ## Demo product
